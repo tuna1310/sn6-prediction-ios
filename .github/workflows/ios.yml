@@ -1,0 +1,100 @@
+name: iOS Build and Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build and Test (iOS Simulator)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Select available iPhone Simulator
+        id: simulator
+        run: |
+          SIMULATOR_INFO=$(python3 - << 'PY'
+          import json, subprocess, sys
+
+          raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"],
+              text=True,
+          )
+          data = json.loads(raw)
+          devices_by_runtime = data.get("devices", {})
+
+          # Prefer the newest iOS runtime that has an available iPhone simulator
+          ios_runtimes = sorted(
+              [k for k in devices_by_runtime.keys() if "SimRuntime.iOS-" in k],
+              reverse=True,
+          )
+          for runtime in ios_runtimes:
+              for dev in devices_by_runtime[runtime]:
+                  if dev.get("isAvailable") and "iPhone" in dev.get("name", ""):
+                      print(f"{dev['udid']}|{dev['name']}")
+                      sys.exit(0)
+
+          print("No available iPhone Simulator found", file=sys.stderr)
+          sys.exit(1)
+          PY
+          )
+          SIM_ID="${SIMULATOR_INFO%%|*}"
+          SIM_NAME="${SIMULATOR_INFO#*|}"
+          echo "Selected simulator: ${SIM_NAME} (${SIM_ID})"
+          echo "id=${SIM_ID}" >> "$GITHUB_OUTPUT"
+          echo "name=${SIM_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and Test SN6Monitor
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SN6Monitor.xcodeproj \
+            -scheme SN6Monitor \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build test
+
+      - name: Prepare build artifact
+        if: success()
+        run: |
+          mkdir -p build/artifacts
+          cp -R build/DerivedData/Build/Products/Debug-iphonesimulator/SN6Monitor.app build/artifacts/SN6Monitor.app
+
+      - name: Upload build artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SN6Monitor-Simulator-App
+          path: build/artifacts/SN6Monitor.app
+          retention-days: 14
+
+      - name: Upload test results bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SN6Monitor-TestResults
+          path: build/TestResults.xcresult
+          retention-days: 14
