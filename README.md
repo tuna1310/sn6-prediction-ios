@@ -119,13 +119,17 @@ Or plain string `lines` format:
 `.github/workflows/ios.yml` runs on `macos-latest` on every `push` and `pull_request` to `main`:
 - Selects Xcode and an available iPhone Simulator.
 - Runs `xcodebuild build test` with `CODE_SIGNING_ALLOWED=NO` (no Apple signing certificate required).
-- Uploads the simulator `.app` build and `.xcresult` test bundle as GitHub Actions artifacts.
+- Builds an unsigned Release device bundle (`-sdk iphoneos`, `CODE_SIGNING_ALLOWED=NO`) and packages `SN6Monitor-unsigned.ipa` (`Payload/SN6Monitor.app`).
+- Uploads three GitHub Actions artifacts:
+  - `SN6Monitor-unsigned-ipa` (`SN6Monitor-unsigned.ipa` — can be self-signed & sideloaded onto a personal iPhone with **Sideloadly**, **AltStore**, or **SideStore**; free Apple ID signatures renew every 7 days)
+  - `SN6Monitor-Simulator-App` (`SN6Monitor.app` for iPhone Simulator)
+  - `SN6Monitor-TestResults` (`TestResults.xcresult`)
 
 ### Exporting Signed IPA / TestFlight (Not Included Yet)
-> **Note:** To export a signed `.ipa` for installing on a physical iPhone or uploading to **TestFlight / App Store Connect**, you need:
+> **Note:** To export a signed `.ipa` for direct installation without sideloading or uploading to **TestFlight / App Store Connect**, you need:
 > - An active **Apple Developer Program** account
 > - A **Distribution Certificate (`.p12`)** and its password
 > - An **App Store / Ad Hoc Provisioning Profile (`.mobileprovision`)**
 > - Store these credentials securely in **GitHub Secrets** (plus App Store Connect API key if uploading to TestFlight).
 >
-> That signing/export job is intentionally omitted from `.github/workflows/ios.yml` and should only be added when explicitly requested.
+> That signed/TestFlight release job is intentionally omitted from `.github/workflows/ios.yml` and should only be added when explicitly requested.

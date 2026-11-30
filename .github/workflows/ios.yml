@@ -91,6 +91,39 @@ jobs:
           path: build/artifacts/SN6Monitor.app
           retention-days: 14
 
+      - name: Build unsigned iOS device app (.ipa)
+        if: success()
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SN6Monitor.xcodeproj \
+            -scheme SN6Monitor \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData-iOS \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+          APP_PATH="build/DerivedData-iOS/Build/Products/Release-iphoneos/SN6Monitor.app"
+          test -d "$APP_PATH"
+          rm -rf build/ipa_staging build/artifacts/SN6Monitor-unsigned.ipa
+          mkdir -p build/ipa_staging/Payload build/artifacts
+          cp -R "$APP_PATH" build/ipa_staging/Payload/SN6Monitor.app
+          (cd build/ipa_staging && zip -qr ../artifacts/SN6Monitor-unsigned.ipa Payload)
+          ls -lh build/artifacts/SN6Monitor-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SN6Monitor-unsigned-ipa
+          path: build/artifacts/SN6Monitor-unsigned.ipa
+          retention-days: 14
+
       - name: Upload test results bundle
         if: always()
         uses: actions/upload-artifact@v4
