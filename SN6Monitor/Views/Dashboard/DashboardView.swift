@@ -77,14 +77,14 @@ struct DashboardView: View {
                     metricCard(
                         title: "Uptime",
                         value: status.formattedUptime,
-                        subtitle: status.isOnline ? "Continuous runtime" : "Miner stopped",
+                        subtitle: uptimeSubtitle(for: status),
                         systemImage: "clock.fill",
                         tint: .blue
                     )
 
                     metricCard(
                         title: "Predictions",
-                        value: "\(status.totalPredictions)",
+                        value: status.formattedTotalPredictions,
                         subtitle: "Questions answered",
                         systemImage: "list.bullet.clipboard.fill",
                         tint: .indigo
@@ -93,15 +93,15 @@ struct DashboardView: View {
                     metricCard(
                         title: "Brier Score",
                         value: status.formattedBrierScore,
-                        subtitle: status.beatsBaseline5050 ? "Better than 0.2500" : "Above 0.2500 baseline",
+                        subtitle: brierSubtitle(for: status),
                         systemImage: "chart.line.downtrend.xyaxis",
-                        tint: status.brierScore <= settingsStore.brierMaxThreshold ? .green : .red
+                        tint: brierTint(for: status)
                     )
 
                     metricCard(
                         title: "Subnet Rank",
-                        value: "#\(status.subnetRank)",
-                        subtitle: status.minerUID.map { "UID \($0) • SN6" } ?? "Bittensor SN6",
+                        value: status.formattedSubnetRank,
+                        subtitle: subnetRankSubtitle(for: status),
                         systemImage: "trophy.fill",
                         tint: .orange
                     )
@@ -215,6 +215,26 @@ struct DashboardView: View {
         .padding(10)
         .background(Color.red.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func uptimeSubtitle(for status: MinerStatus) -> String {
+        guard status.uptimeSeconds != nil else { return "Uptime unavailable" }
+        return status.isOnline ? "Continuous runtime" : "Miner stopped"
+    }
+
+    private func brierSubtitle(for status: MinerStatus) -> String {
+        guard status.brierScore != nil else { return "No resolved score yet" }
+        return status.beatsBaseline5050 ? "Better than 0.2500" : "Above 0.2500 baseline"
+    }
+
+    private func brierTint(for status: MinerStatus) -> Color {
+        guard let brier = status.brierScore else { return .secondary }
+        return brier <= settingsStore.brierMaxThreshold ? .green : .red
+    }
+
+    private func subnetRankSubtitle(for status: MinerStatus) -> String {
+        let subnetLabel = status.netuid.map { "SN\($0)" } ?? "SN6"
+        return status.minerUID.map { "UID \($0) • \(subnetLabel)" } ?? "Bittensor \(subnetLabel)"
     }
 
     private func footerInfo(status: MinerStatus) -> some View {

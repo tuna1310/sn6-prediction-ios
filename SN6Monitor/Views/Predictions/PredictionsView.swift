@@ -120,7 +120,7 @@ private struct PredictionRowView: View {
                 statusBadge
             }
 
-            ProgressView(value: item.probability)
+            ProgressView(value: item.probability ?? 0.0)
                 .tint(probabilityTint)
 
             HStack {
@@ -128,6 +128,10 @@ private struct PredictionRowView: View {
                     Label("Actual: \(outcomeLabel)", systemImage: item.actualOutcome == true ? "checkmark.circle.fill" : "xmark.circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(item.actualOutcome == true ? Color.green : Color.red)
+                } else if item.status == .resolved {
+                    Text("Actual: N/A")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else {
                     Text("Awaiting resolution")
                         .font(.caption)
@@ -140,6 +144,10 @@ private struct PredictionRowView: View {
                     Text(String(format: "Brier: %.4f", brier))
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(brier < 0.25 ? Color.green : Color.orange)
+                } else if item.status == .resolved {
+                    Text("Brier: N/A")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -159,8 +167,9 @@ private struct PredictionRowView: View {
     }
 
     private var probabilityTint: Color {
-        if item.probability >= 0.65 { return .green }
-        if item.probability <= 0.35 { return .orange }
+        guard let probability = item.probability else { return .secondary }
+        if probability >= 0.65 { return .green }
+        if probability <= 0.35 { return .orange }
         return .blue
     }
 }

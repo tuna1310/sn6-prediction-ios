@@ -2,6 +2,7 @@ import Foundation
 
 public enum APIError: Error, LocalizedError, Equatable, Sendable {
     case invalidBaseURL(String)
+    case insecureBaseURL(String)
     case missingServerConfiguration
     case missingToken
     case unauthorized
@@ -15,7 +16,9 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidBaseURL(let url):
-            return "Invalid server URL: \(url). Use a full URL such as https://miner.example.com"
+            return "Invalid server URL: \(url). Use a full HTTPS URL such as https://miner.example.com"
+        case .insecureBaseURL(let url):
+            return "Insecure HTTP URL is not allowed in live mode: \(url). Use https:// to protect your Bearer API token."
         case .missingServerConfiguration:
             return "Server API URL is not configured. Open Settings or enable 'Use mock data'."
         case .missingToken:

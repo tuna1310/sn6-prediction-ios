@@ -58,4 +58,58 @@ final class SettingsViewModelTests: XCTestCase {
 
         XCTAssertNotNil(vm.errorFeedback)
     }
+
+    @MainActor
+    func testHTTPURLShowsWarningAndBlocksSaveWhenLiveModeEnabled() throws {
+        let defaults = makeIsolatedUserDefaults(testName: "settings-http-blocked")
+        let tokenStore = InMemoryTokenStore()
+        let store = SettingsStore(userDefaults: defaults, tokenStore: tokenStore)
+        let vm = SettingsViewModel(settingsStore: store, notificationService: SpyNotificationService())
+
+        let secretToken = "sn6-never-leak-token-abc"
+        vm.useMockData = false
+        vm.serverURLInput = "http://miner.myvps.example.com"
+        vm.tokenInput = secretToken
+
+        XCTAssertNotNil(vm.insecureURLWarning)
+        vm.saveSettings()
+
+        XCTAssertNotNil(vm.errorFeedback)
+        XCTAssertTrue(vm.errorFeedback?.lowercased().contains("https") == true)
+        XCTAssertFalse(vm.errorFeedback?.contains(secretToken) == true)
+        XCTAssertEqual(store.serverBaseURL, "")
+        XCTAssertTrue(store.useMockData)
+        XCTAssertNil(try tokenStore.readToken())
+
+        let allDefaultsValues = defaults.dictionaryRepresentation().values.map { "\($0)" }
+        XCTAssertFalse(allDefaultsValues.contains(where: { $0.contains(secretToken) }))
+
+        vm.useMockData = true
+        XCTAssertNil(vm.insecureURLWarning)
+    }
+
+    @MainActor
+    func testEmptyURLBlockedInLiveModeAndTestConnectionFormatsNullMetricsAsNA() async {
+        let defaults = makeIsolatedUserDefaults(testName: "settings-null-status")
+        let store = SettingsStore(userDefaults: defaults, tokenStore: InMemoryTokenStore(initialToken: "valid-token"))
+        let sparseStatus = MinerStatus(isOnline: true, uptimeSeconds: nil, totalPredictions: nil, brierScore: nil, subnetRank: nil)
+        let client = SequenceAPIClient(statusResponses: [.success(sparseStatus)])
+        let vm = SettingsViewModel(
+            settingsStore: store,
+            notificationService: SpyNotificationService(),
+            testClientOverride: client
+        )
+
+        vm.useMockData = false
+        vm.serverURLInput = "   "
+        vm.saveSettings()
+        XCTAssertNotNil(vm.errorFeedback)
+
+        vm.serverURLInput = "https://miner.myvps.example.com"
+        await vm.testConnection()
+        XCTAssertNil(vm.errorFeedback)
+        XCTAssertTrue(vm.statusFeedback?.contains("Brier N/A") == true)
+        XCTAssertTrue(vm.statusFeedback?.contains("Rank N/A") == true)
+        XCTAssertFalse(vm.statusFeedback?.contains("nil") == true)
+    }
 }

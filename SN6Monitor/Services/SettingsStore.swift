@@ -118,7 +118,9 @@ public final class SettingsStore: ObservableObject {
 
     public func persistAlertSnapshot(from status: MinerStatus) {
         userDefaults.set(status.isOnline, forKey: Keys.lastKnownOnline)
-        userDefaults.set(status.brierScore, forKey: Keys.lastKnownBrierScore)
+        if let brierScore = status.brierScore {
+            userDefaults.set(brierScore, forKey: Keys.lastKnownBrierScore)
+        }
     }
 
     public func resetAlertSnapshot() {

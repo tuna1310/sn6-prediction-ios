@@ -33,7 +33,7 @@ public enum PredictionStatus: String, Codable, CaseIterable, Sendable {
 public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let question: String
-    public let probability: Double
+    public let probability: Double?
     public let status: PredictionStatus
     public let actualOutcome: Bool?
     public let createdAt: Date?
@@ -42,7 +42,7 @@ public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
     public init(
         id: String,
         question: String,
-        probability: Double,
+        probability: Double?,
         status: PredictionStatus,
         actualOutcome: Bool? = nil,
         createdAt: Date? = nil,
@@ -50,7 +50,11 @@ public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.question = question
-        self.probability = min(1.0, max(0.0, probability))
+        if let probability, probability.isFinite {
+            self.probability = min(1.0, max(0.0, probability))
+        } else {
+            self.probability = nil
+        }
         self.status = status
         self.actualOutcome = actualOutcome
         self.createdAt = createdAt
@@ -69,7 +73,8 @@ public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let stringID = try? container.decode(String.self, forKey: .id) {
+        if let stringID = try? container.decode(String.self, forKey: .id),
+           !stringID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             self.id = stringID
         } else if let intID = try? container.decode(Int.self, forKey: .id) {
             self.id = String(intID)
@@ -77,18 +82,34 @@ public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
             self.id = UUID().uuidString
         }
 
-        self.question = try container.decode(String.self, forKey: .question)
-        let rawProbability = try container.decode(Double.self, forKey: .probability)
-        guard rawProbability.isFinite else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .probability,
-                in: container,
-                debugDescription: "Probability must be finite"
-            )
+        if let rawQuestion = try container.decodeIfPresent(String.self, forKey: .question)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawQuestion.isEmpty {
+            self.question = rawQuestion
+        } else {
+            self.question = "N/A"
         }
-        self.probability = min(1.0, max(0.0, rawProbability))
-        self.status = try container.decode(PredictionStatus.self, forKey: .status)
+
+        if let rawProbability = try container.decodeIfPresent(Double.self, forKey: .probability) {
+            guard rawProbability.isFinite else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .probability,
+                    in: container,
+                    debugDescription: "Probability must be finite"
+                )
+            }
+            self.probability = min(1.0, max(0.0, rawProbability))
+        } else {
+            self.probability = nil
+        }
+
         self.actualOutcome = try Self.decodeOptionalOutcome(from: container)
+
+        if let decodedStatus = try container.decodeIfPresent(PredictionStatus.self, forKey: .status) {
+            self.status = decodedStatus
+        } else {
+            self.status = (self.actualOutcome != nil) ? .resolved : .pending
+        }
 
         if let rawCreated = try container.decodeIfPresent(String.self, forKey: .createdAt) {
             self.createdAt = DateParsing.parseISO8601(rawCreated)
@@ -135,7 +156,8 @@ public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public var formattedProbability: String {
-        String(format: "%.2f (%.0f%%)", probability, probability * 100.0)
+        guard let probability else { return "N/A" }
+        return String(format: "%.2f (%.0f%%)", probability, probability * 100.0)
     }
 
     public var outcomeLabel: String? {
@@ -144,7 +166,7 @@ public struct PredictionItem: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public var itemBrierError: Double? {
-        guard status == .resolved, let actualOutcome else { return nil }
+        guard status == .resolved, let actualOutcome, let probability else { return nil }
         let y = actualOutcome ? 1.0 : 0.0
         let diff = probability - y
         return diff * diff
@@ -169,10 +191,10 @@ public struct PredictionsResponse: Decodable, Sendable {
             return
         }
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let list = try container.decodeIfPresent([PredictionItem].self, forKey: .predictions) {
-            self.predictions = list
-        } else if let list = try container.decodeIfPresent([PredictionItem].self, forKey: .items) {
-            self.predictions = list
+        if container.contains(.predictions) {
+            self.predictions = (try container.decodeIfPresent([PredictionItem].self, forKey: .predictions)) ?? []
+        } else if container.contains(.items) {
+            self.predictions = (try container.decodeIfPresent([PredictionItem].self, forKey: .items)) ?? []
         } else {
             throw DecodingError.keyNotFound(
                 CodingKeys.predictions,

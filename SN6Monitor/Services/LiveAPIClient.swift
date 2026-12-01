@@ -56,8 +56,14 @@ public struct LiveAPIClient: APIClientProtocol, Sendable {
 
         guard let baseURL = URL(string: baseURLString),
               let scheme = baseURL.scheme?.lowercased(),
-              (scheme == "http" || scheme == "https"),
-              baseURL.host != nil else {
+              let host = baseURL.host,
+              !host.isEmpty else {
+            throw APIError.invalidBaseURL(baseURLString)
+        }
+        if scheme == "http" {
+            throw APIError.insecureBaseURL(baseURLString)
+        }
+        guard scheme == "https" else {
             throw APIError.invalidBaseURL(baseURLString)
         }
 
@@ -88,7 +94,7 @@ public struct LiveAPIClient: APIClientProtocol, Sendable {
         } catch let error as APIError {
             throw error
         } catch {
-            throw APIError.networkFailure(error.localizedDescription)
+            throw APIError.networkFailure(redactToken(in: error.localizedDescription))
         }
 
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -101,18 +107,23 @@ public struct LiveAPIClient: APIClientProtocol, Sendable {
                 let decoder = JSONDecoder()
                 return try decoder.decode(T.self, from: data)
             } catch {
-                throw APIError.decodingFailure(error.localizedDescription)
+                throw APIError.decodingFailure(redactToken(in: error.localizedDescription))
             }
         case 401:
             throw APIError.unauthorized
         case 403:
             throw APIError.forbidden
         case 500...599:
-            let message = Self.extractErrorMessage(from: data)
+            let message = Self.extractErrorMessage(from: data).map(redactToken(in:))
             throw APIError.serverError(statusCode: httpResponse.statusCode, message: message)
         default:
             throw APIError.unexpectedStatusCode(httpResponse.statusCode)
         }
+    }
+
+    private func redactToken(in text: String) -> String {
+        guard !token.isEmpty else { return text }
+        return text.replacingOccurrences(of: token, with: "[REDACTED]")
     }
 
     private static func extractErrorMessage(from data: Data) -> String? {
@@ -124,5 +135,15 @@ public struct LiveAPIClient: APIClientProtocol, Sendable {
         if let error = json["error"] as? String { return error }
         if let message = json["message"] as? String { return message }
         return nil
+    }
+}
+
+extension LiveAPIClient: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        "LiveAPIClient(baseURL: \(baseURLString), token: <redacted>)"
+    }
+
+    public var debugDescription: String {
+        description
     }
 }

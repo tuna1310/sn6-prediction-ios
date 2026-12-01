@@ -22,6 +22,12 @@ struct SettingsView: View {
                         .autocorrectionDisabled()
                         .disabled(viewModel.useMockData)
 
+                    if let warning = viewModel.insecureURLWarning {
+                        Label(warning, systemImage: "exclamationmark.shield.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+
                     SecureField(
                         viewModel.hasSavedToken ? "Enter new token to replace saved token" : "Enter VPS Bearer API token",
                         text: $viewModel.tokenInput
@@ -50,7 +56,7 @@ struct SettingsView: View {
                 } header: {
                     Text("VPS Miner API")
                 } footer: {
-                    Text("API token is stored exclusively in Apple Keychain and sent via 'Authorization: Bearer <token>'. Never stored in UserDefaults.")
+                    Text("HTTPS is required in live mode. API token is stored exclusively in Apple Keychain and sent via 'Authorization: Bearer <token>'. Never logged or stored in UserDefaults.")
                 }
 
                 Section {

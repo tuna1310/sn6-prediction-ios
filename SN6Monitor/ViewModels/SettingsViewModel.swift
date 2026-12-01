@@ -39,15 +39,38 @@ public final class SettingsViewModel: ObservableObject {
         self.hasSavedToken = settingsStore.hasSavedToken
     }
 
+    public var insecureURLWarning: String? {
+        guard !useMockData else { return nil }
+        let trimmed = serverURLInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+        let isHTTP = lowercased.hasPrefix("http://") || URL(string: trimmed)?.scheme?.lowercased() == "http"
+        guard !trimmed.isEmpty, isHTTP else {
+            return nil
+        }
+        return "Warning: HTTP is insecure and blocked in live mode. Use https:// to protect your Bearer API token."
+    }
+
     public func saveSettings() {
         clearFeedback()
 
         let trimmedURL = serverURLInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !useMockData && !trimmedURL.isEmpty {
+        if !useMockData {
+            guard !trimmedURL.isEmpty else {
+                errorFeedback = APIError.missingServerConfiguration.localizedDescription
+                return
+            }
             guard let parsed = URL(string: trimmedURL),
                   let scheme = parsed.scheme?.lowercased(),
-                  (scheme == "http" || scheme == "https"),
-                  parsed.host != nil else {
+                  let host = parsed.host,
+                  !host.isEmpty else {
+                errorFeedback = APIError.invalidBaseURL(trimmedURL).localizedDescription
+                return
+            }
+            if scheme == "http" {
+                errorFeedback = APIError.insecureBaseURL(trimmedURL).localizedDescription
+                return
+            }
+            guard scheme == "https" else {
                 errorFeedback = APIError.invalidBaseURL(trimmedURL).localizedDescription
                 return
             }
@@ -125,7 +148,7 @@ public final class SettingsViewModel: ObservableObject {
             let status = try await client.fetchStatus()
             let modeLabel = useMockData ? "Mock" : "Live"
             let onlineLabel = status.isOnline ? "ONLINE" : "OFFLINE"
-            statusFeedback = "[\(modeLabel)] Connected: \(onlineLabel), Brier \(status.formattedBrierScore), Rank #\(status.subnetRank)"
+            statusFeedback = "[\(modeLabel)] Connected: \(onlineLabel), Brier \(status.formattedBrierScore), Rank \(status.formattedSubnetRank)"
         } catch {
             errorFeedback = error.localizedDescription
         }

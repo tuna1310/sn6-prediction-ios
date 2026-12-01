@@ -24,7 +24,7 @@ final class JSONParsingTests: XCTestCase {
         XCTAssertEqual(status.uptimeSeconds, 90061)
         XCTAssertEqual(status.formattedUptime, "1d 1h 1m")
         XCTAssertEqual(status.totalPredictions, 215)
-        XCTAssertEqual(status.brierScore, 0.1925, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(status.brierScore), 0.1925, accuracy: 1e-6)
         XCTAssertEqual(status.subnetRank, 12)
         XCTAssertEqual(status.minerUID, 77)
         XCTAssertNotNil(status.updatedAt)
@@ -72,7 +72,7 @@ final class JSONParsingTests: XCTestCase {
 
         XCTAssertEqual(response.predictions[2].status, .pending)
         XCTAssertNil(response.predictions[2].actualOutcome)
-        XCTAssertEqual(response.predictions[2].probability, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(response.predictions[2].probability), 1.0, accuracy: 1e-9)
     }
 
     func testLogsResponseDecodesStructuredEntriesAndPlainLines() throws {
@@ -201,6 +201,164 @@ final class JSONParsingTests: XCTestCase {
             XCTFail("Expected missingToken error")
         } catch let error as APIError {
             XCTAssertEqual(error, .missingToken)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testMinerStatusHandlesNullAndMissingFieldsWithNAFormatting() throws {
+        let nullFieldsJSON = """
+        {
+          "is_online": true,
+          "uptime_seconds": null,
+          "total_predictions": null,
+          "brier_score": null,
+          "subnet_rank": null,
+          "miner_uid": null,
+          "netuid": null,
+          "updated_at": null
+        }
+        """.data(using: .utf8)!
+
+        let nullStatus = try JSONDecoder().decode(MinerStatus.self, from: nullFieldsJSON)
+        XCTAssertTrue(nullStatus.isOnline)
+        XCTAssertNil(nullStatus.uptimeSeconds)
+        XCTAssertEqual(nullStatus.formattedUptime, "N/A")
+        XCTAssertNil(nullStatus.totalPredictions)
+        XCTAssertEqual(nullStatus.formattedTotalPredictions, "N/A")
+        XCTAssertNil(nullStatus.brierScore)
+        XCTAssertEqual(nullStatus.formattedBrierScore, "N/A")
+        XCTAssertFalse(nullStatus.beatsBaseline5050)
+        XCTAssertNil(nullStatus.subnetRank)
+        XCTAssertEqual(nullStatus.formattedSubnetRank, "N/A")
+        XCTAssertNil(nullStatus.minerUID)
+        XCTAssertNil(nullStatus.netuid)
+        XCTAssertNil(nullStatus.updatedAt)
+
+        let minimalJSON = """
+        {
+          "is_online": true,
+          "uptime_seconds": 3660.9,
+          "netuid": 6
+        }
+        """.data(using: .utf8)!
+
+        let minimalStatus = try JSONDecoder().decode(MinerStatus.self, from: minimalJSON)
+        XCTAssertEqual(minimalStatus.uptimeSeconds, 3660)
+        XCTAssertEqual(minimalStatus.formattedUptime, "1h 1m")
+        XCTAssertEqual(minimalStatus.netuid, 6)
+        XCTAssertEqual(minimalStatus.formattedTotalPredictions, "N/A")
+        XCTAssertEqual(minimalStatus.formattedBrierScore, "N/A")
+        XCTAssertEqual(minimalStatus.formattedSubnetRank, "N/A")
+    }
+
+    func testPredictionsAndLogsHandleNullFieldsAndSpaceSeparatedTimestamps() throws {
+        let nullListPredictions = """
+        { "predictions": null }
+        """.data(using: .utf8)!
+        let emptyPredictions = try JSONDecoder().decode(PredictionsResponse.self, from: nullListPredictions)
+        XCTAssertTrue(emptyPredictions.predictions.isEmpty)
+
+        let nullItemPredictions = """
+        {
+          "predictions": [
+            {
+              "id": null,
+              "question": null,
+              "probability": null,
+              "status": null,
+              "actual_outcome": null,
+              "created_at": null,
+              "resolved_at": null
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decodedNullItems = try JSONDecoder().decode(PredictionsResponse.self, from: nullItemPredictions)
+        XCTAssertEqual(decodedNullItems.predictions.count, 1)
+        let item = decodedNullItems.predictions[0]
+        XCTAssertFalse(item.id.isEmpty)
+        XCTAssertEqual(item.question, "N/A")
+        XCTAssertNil(item.probability)
+        XCTAssertEqual(item.formattedProbability, "N/A")
+        XCTAssertEqual(item.status, .pending)
+        XCTAssertNil(item.actualOutcome)
+        XCTAssertNil(item.itemBrierError)
+
+        let nullLinesLogs = """
+        { "lines": null }
+        """.data(using: .utf8)!
+        XCTAssertTrue(try JSONDecoder().decode(LogsResponse.self, from: nullLinesLogs).entries.isEmpty)
+
+        let nullEntryLogs = """
+        {
+          "entries": [
+            { "id": null, "timestamp": null, "level": null, "message": null }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decodedEntries = try JSONDecoder().decode(LogsResponse.self, from: nullEntryLogs).entries
+        XCTAssertEqual(decodedEntries.count, 1)
+        XCTAssertEqual(decodedEntries[0].level, .info)
+        XCTAssertEqual(decodedEntries[0].message, "N/A")
+        XCTAssertNil(decodedEntries[0].timestamp)
+
+        let spaceTimestampLogs = """
+        {
+          "lines": [
+            "2026-11-30 23:41:12 [INFO] Syncing SN6 metagraph — rank #17"
+          ]
+        }
+        """.data(using: .utf8)!
+        let parsedSpaceLogs = try JSONDecoder().decode(LogsResponse.self, from: spaceTimestampLogs).entries
+        XCTAssertEqual(parsedSpaceLogs.count, 1)
+        XCTAssertNotNil(parsedSpaceLogs[0].timestamp)
+        XCTAssertEqual(parsedSpaceLogs[0].level, .info)
+        XCTAssertEqual(parsedSpaceLogs[0].message, "Syncing SN6 metagraph — rank #17")
+    }
+
+    func testLiveAPIClientRejectsHTTPAndRedactsTokenFromDescriptionsAndErrors() async {
+        let secretToken = "sn6-ultra-secret-token-999"
+        let transport = StubHTTPTransport { request in
+            let payload = """
+            { "detail": "Upstream error echoing \(secretToken)" }
+            """.data(using: .utf8)!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
+            return (payload, response)
+        }
+
+        let httpClient = LiveAPIClient(
+            baseURLString: "http://vps.example.com",
+            token: secretToken,
+            transport: transport
+        )
+        do {
+            _ = try await httpClient.fetchStatus()
+            XCTFail("Expected insecureBaseURL error for HTTP URL")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .insecureBaseURL("http://vps.example.com"))
+            XCTAssertFalse(error.localizedDescription.contains(secretToken))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertTrue(transport.allRequests().isEmpty)
+
+        // Ensure client string representations never leak the Bearer token
+        XCTAssertFalse(String(describing: httpClient).contains(secretToken))
+        XCTAssertFalse(String(reflecting: httpClient).contains(secretToken))
+
+        // Ensure server errors never echo the Bearer token back into UI error strings
+        let httpsClient = LiveAPIClient(
+            baseURLString: "https://vps.example.com",
+            token: secretToken,
+            transport: transport
+        )
+        do {
+            _ = try await httpsClient.fetchStatus()
+            XCTFail("Expected serverError")
+        } catch let error as APIError {
+            XCTAssertFalse(error.localizedDescription.contains(secretToken))
+            XCTAssertTrue(error.localizedDescription.contains("[REDACTED]"))
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

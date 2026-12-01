@@ -2,28 +2,35 @@ import Foundation
 
 public struct MinerStatus: Decodable, Equatable, Sendable {
     public let isOnline: Bool
-    public let uptimeSeconds: Int
-    public let totalPredictions: Int
-    public let brierScore: Double
-    public let subnetRank: Int
+    public let uptimeSeconds: Int?
+    public let totalPredictions: Int?
+    public let brierScore: Double?
+    public let subnetRank: Int?
     public let minerUID: Int?
+    public let netuid: Int?
     public let updatedAt: Date?
 
     public init(
         isOnline: Bool,
-        uptimeSeconds: Int,
-        totalPredictions: Int,
-        brierScore: Double,
-        subnetRank: Int,
+        uptimeSeconds: Int? = nil,
+        totalPredictions: Int? = nil,
+        brierScore: Double? = nil,
+        subnetRank: Int? = nil,
         minerUID: Int? = nil,
+        netuid: Int? = nil,
         updatedAt: Date? = nil
     ) {
         self.isOnline = isOnline
-        self.uptimeSeconds = max(0, uptimeSeconds)
-        self.totalPredictions = max(0, totalPredictions)
-        self.brierScore = brierScore
+        self.uptimeSeconds = uptimeSeconds.map { max(0, $0) }
+        self.totalPredictions = totalPredictions.map { max(0, $0) }
+        if let brierScore, brierScore.isFinite {
+            self.brierScore = brierScore
+        } else {
+            self.brierScore = nil
+        }
         self.subnetRank = subnetRank
         self.minerUID = minerUID
+        self.netuid = netuid
         self.updatedAt = updatedAt
     }
 
@@ -34,17 +41,39 @@ public struct MinerStatus: Decodable, Equatable, Sendable {
         case brierScore = "brier_score"
         case subnetRank = "subnet_rank"
         case minerUID = "miner_uid"
+        case netuid
         case updatedAt = "updated_at"
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.isOnline = try container.decode(Bool.self, forKey: .isOnline)
-        self.uptimeSeconds = max(0, try container.decode(Int.self, forKey: .uptimeSeconds))
-        self.totalPredictions = max(0, try container.decode(Int.self, forKey: .totalPredictions))
-        self.brierScore = try container.decode(Double.self, forKey: .brierScore)
-        self.subnetRank = try container.decode(Int.self, forKey: .subnetRank)
+        self.isOnline = try container.decodeIfPresent(Bool.self, forKey: .isOnline) ?? false
+
+        if let intUptime = try? container.decode(Int.self, forKey: .uptimeSeconds) {
+            self.uptimeSeconds = max(0, intUptime)
+        } else if let doubleUptime = try? container.decode(Double.self, forKey: .uptimeSeconds),
+                  doubleUptime.isFinite {
+            self.uptimeSeconds = max(0, Int(doubleUptime))
+        } else {
+            self.uptimeSeconds = nil
+        }
+
+        if let total = try container.decodeIfPresent(Int.self, forKey: .totalPredictions) {
+            self.totalPredictions = max(0, total)
+        } else {
+            self.totalPredictions = nil
+        }
+
+        if let rawBrier = try container.decodeIfPresent(Double.self, forKey: .brierScore),
+           rawBrier.isFinite {
+            self.brierScore = rawBrier
+        } else {
+            self.brierScore = nil
+        }
+
+        self.subnetRank = try container.decodeIfPresent(Int.self, forKey: .subnetRank)
         self.minerUID = try container.decodeIfPresent(Int.self, forKey: .minerUID)
+        self.netuid = try container.decodeIfPresent(Int.self, forKey: .netuid)
         if let rawDate = try container.decodeIfPresent(String.self, forKey: .updatedAt) {
             self.updatedAt = DateParsing.parseISO8601(rawDate)
         } else {
@@ -53,6 +82,7 @@ public struct MinerStatus: Decodable, Equatable, Sendable {
     }
 
     public var formattedUptime: String {
+        guard let uptimeSeconds else { return "N/A" }
         guard isOnline else { return "0m" }
         let days = uptimeSeconds / 86_400
         let hours = (uptimeSeconds % 86_400) / 3_600
@@ -66,12 +96,24 @@ public struct MinerStatus: Decodable, Equatable, Sendable {
         return "\(minutes)m"
     }
 
+    public var formattedTotalPredictions: String {
+        guard let totalPredictions else { return "N/A" }
+        return "\(totalPredictions)"
+    }
+
     public var formattedBrierScore: String {
-        String(format: "%.4f", brierScore)
+        guard let brierScore else { return "N/A" }
+        return String(format: "%.4f", brierScore)
+    }
+
+    public var formattedSubnetRank: String {
+        guard let subnetRank else { return "N/A" }
+        return "#\(subnetRank)"
     }
 
     public var beatsBaseline5050: Bool {
-        brierScore < 0.25
+        guard let brierScore else { return false }
+        return brierScore < 0.25
     }
 }
 

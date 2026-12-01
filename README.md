@@ -11,7 +11,7 @@ Native iOS 16+ monitoring client (**Swift + SwiftUI**, MVVM) for a **Bittensor S
 - **Dashboard:** Online/offline status, formatted uptime, total predictions submitted, current Brier Score (with `0.2500` 50/50 baseline check), and subnet rank.
 - **Predictions:** List of Yes/No forecast questions with agent probability (`0.00–1.00`), `pending`/`resolved` status, actual outcome (`Yes`/`No`), per-item Brier error, search, and status filter.
 - **Logs:** Recent miner logs (`GET /logs?lines=200`) with level badges (`DEBUG`/`INFO`/`WARN`/`ERROR`), search/level filtering, and **pull-to-refresh**.
-- **Settings:** VPS API base URL, Bearer API token stored **only in Apple Keychain** (never `UserDefaults`, never hardcoded), **"Use mock data"** toggle (**enabled by default**), configurable Brier alert thresholds, and a **Test Connection** button.
+- **Settings:** VPS API base URL (**HTTPS required** when `Use mock data` is turned off, with inline warning if `http://` is entered), Bearer API token stored **only in Apple Keychain** (never `UserDefaults`, never logged, never hardcoded), **"Use mock data"** toggle (**enabled by default**), configurable Brier alert thresholds, and a **Test Connection** button.
 - **Local Notifications:** Alerts via `UNUserNotificationCenter` when the miner transitions to **offline**, when Brier Score worsens by `>= 0.05` (configurable) compared to the previous reading, or when Brier Score exceeds `0.25` (configurable). Supports best-effort background checks via `BGAppRefreshTask` (subject to iOS scheduling — not 24/7 realtime push).
 - **UX & Dark Mode:** Native Light/Dark mode support and dedicated loading / empty / error states on every screen.
 
@@ -56,10 +56,11 @@ Authorization: Bearer <token>
   "brier_score": 0.1842,
   "subnet_rank": 17,
   "miner_uid": 42,
+  "netuid": 6,
   "updated_at": "2026-12-01T00:00:00Z"
 }
 ```
-*(Fields `miner_uid` and `updated_at` are optional.)*
+*(Fields `uptime_seconds`, `total_predictions`, `brier_score`, `subnet_rank`, `miner_uid`, `netuid`, and `updated_at` may be `null` or omitted; missing values display as `N/A` in the UI.)*
 
 ### 2. `GET /predictions?limit=50`
 ```json

@@ -113,7 +113,9 @@ public final class BackgroundRefreshManager: @unchecked Sendable {
             }
 
             userDefaults.set(status.isOnline, forKey: SettingsStore.Keys.lastKnownOnline)
-            userDefaults.set(status.brierScore, forKey: SettingsStore.Keys.lastKnownBrierScore)
+            if let brierScore = status.brierScore {
+                userDefaults.set(brierScore, forKey: SettingsStore.Keys.lastKnownBrierScore)
+            }
             return true
         } catch {
             return false

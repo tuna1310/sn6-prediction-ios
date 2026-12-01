@@ -75,33 +75,35 @@ public struct AlertEvaluator: Sendable {
             alerts.append(.minerOffline)
         }
 
-        if let previousBrier = snapshot.previousBrierScore {
-            let delta = current.brierScore - previousBrier
-            if delta + Self.epsilon >= brierDegradationDelta && brierDegradationDelta > 0 {
+        if let currentBrier = current.brierScore {
+            if let previousBrier = snapshot.previousBrierScore {
+                let delta = currentBrier - previousBrier
+                if delta + Self.epsilon >= brierDegradationDelta && brierDegradationDelta > 0 {
+                    alerts.append(
+                        .brierScoreDegraded(
+                            previous: previousBrier,
+                            current: currentBrier,
+                            delta: delta
+                        )
+                    )
+                }
+            }
+
+            let crossedThreshold: Bool
+            if let previousBrier = snapshot.previousBrierScore {
+                crossedThreshold = previousBrier <= brierMaxThreshold && currentBrier > brierMaxThreshold
+            } else {
+                crossedThreshold = currentBrier > brierMaxThreshold
+            }
+
+            if crossedThreshold && brierMaxThreshold > 0 {
                 alerts.append(
-                    .brierScoreDegraded(
-                        previous: previousBrier,
-                        current: current.brierScore,
-                        delta: delta
+                    .brierThresholdExceeded(
+                        current: currentBrier,
+                        threshold: brierMaxThreshold
                     )
                 )
             }
-        }
-
-        let crossedThreshold: Bool
-        if let previousBrier = snapshot.previousBrierScore {
-            crossedThreshold = previousBrier <= brierMaxThreshold && current.brierScore > brierMaxThreshold
-        } else {
-            crossedThreshold = current.brierScore > brierMaxThreshold
-        }
-
-        if crossedThreshold && brierMaxThreshold > 0 {
-            alerts.append(
-                .brierThresholdExceeded(
-                    current: current.brierScore,
-                    threshold: brierMaxThreshold
-                )
-            )
         }
 
         return alerts

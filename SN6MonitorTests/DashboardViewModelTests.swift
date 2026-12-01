@@ -94,4 +94,48 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertTrue(vm.errorMessage?.contains("Timed out") == true)
         XCTAssertFalse(vm.isLoading)
     }
+
+    @MainActor
+    func testRefreshWithNullMetricsDisplaysNAAndStillTriggersOfflineAlert() async {
+        let defaults = makeIsolatedUserDefaults(testName: "dashboard-null-metrics")
+        let settingsStore = SettingsStore(userDefaults: defaults, tokenStore: InMemoryTokenStore())
+        settingsStore.alertsEnabled = true
+        let notifications = SpyNotificationService()
+
+        let onlineSparse = MinerStatus(
+            isOnline: true,
+            uptimeSeconds: nil,
+            totalPredictions: nil,
+            brierScore: nil,
+            subnetRank: nil
+        )
+        let offlineSparse = MinerStatus(
+            isOnline: false,
+            uptimeSeconds: nil,
+            totalPredictions: nil,
+            brierScore: nil,
+            subnetRank: nil
+        )
+
+        let client = SequenceAPIClient(statusResponses: [
+            .success(onlineSparse),
+            .success(offlineSparse)
+        ])
+        let vm = DashboardViewModel(
+            settingsStore: settingsStore,
+            notificationService: notifications,
+            clientOverride: client
+        )
+
+        await vm.refresh()
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertEqual(vm.status?.formattedUptime, "N/A")
+        XCTAssertEqual(vm.status?.formattedTotalPredictions, "N/A")
+        XCTAssertEqual(vm.status?.formattedBrierScore, "N/A")
+        XCTAssertEqual(vm.status?.formattedSubnetRank, "N/A")
+        XCTAssertTrue(notifications.recordedAlerts().isEmpty)
+
+        await vm.refresh()
+        XCTAssertEqual(notifications.recordedAlerts(), [.minerOffline])
+    }
 }

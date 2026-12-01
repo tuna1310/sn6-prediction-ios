@@ -56,7 +56,8 @@ public struct LogEntry: Decodable, Identifiable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let strID = try? container.decode(String.self, forKey: .id) {
+        if let strID = try? container.decode(String.self, forKey: .id),
+           !strID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             self.id = strID
         } else if let intID = try? container.decode(Int.self, forKey: .id) {
             self.id = String(intID)
@@ -66,8 +67,14 @@ public struct LogEntry: Decodable, Identifiable, Equatable, Sendable {
 
         let rawTimestamp = try container.decodeIfPresent(String.self, forKey: .timestamp)
         self.timestamp = rawTimestamp.flatMap(DateParsing.parseISO8601)
-        self.level = (try? container.decodeIfPresent(LogLevel.self, forKey: .level)) ?? .info
-        self.message = try container.decode(String.self, forKey: .message)
+        self.level = (try? container.decode(LogLevel.self, forKey: .level)) ?? .info
+        if let rawMessage = try container.decodeIfPresent(String.self, forKey: .message)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawMessage.isEmpty {
+            self.message = rawMessage
+        } else {
+            self.message = "N/A"
+        }
         if let rawTimestamp, !rawTimestamp.isEmpty {
             self.rawLine = "\(rawTimestamp) [\(self.level.rawValue)] \(self.message)"
         } else {
@@ -84,10 +91,17 @@ public struct LogEntry: Decodable, Identifiable, Equatable, Sendable {
         var parsedDate: Date?
         var remainder = trimmed
 
-        let parts = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-        if parts.count == 2, let candidateDate = DateParsing.parseISO8601(String(parts[0])) {
+        let oneSplit = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        if oneSplit.count == 2, let candidateDate = DateParsing.parseISO8601(String(oneSplit[0])) {
             parsedDate = candidateDate
-            remainder = String(parts[1]).trimmingCharacters(in: .whitespaces)
+            remainder = String(oneSplit[1]).trimmingCharacters(in: .whitespaces)
+        } else {
+            let twoSplit = trimmed.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+            if twoSplit.count == 3,
+               let candidateDate = DateParsing.parseISO8601("\(twoSplit[0]) \(twoSplit[1])") {
+                parsedDate = candidateDate
+                remainder = String(twoSplit[2]).trimmingCharacters(in: .whitespaces)
+            }
         }
 
         var level: LogLevel = .info
@@ -141,21 +155,39 @@ public struct LogsResponse: Decodable, Sendable {
         }
 
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let structured = try? container.decodeIfPresent([LogEntry].self, forKey: .entries) {
-            self.entries = structured
-            return
+        if container.contains(.entries) {
+            if (try? container.decodeNil(forKey: .entries)) == true {
+                self.entries = []
+                return
+            }
+            if let structured = try? container.decode([LogEntry].self, forKey: .entries) {
+                self.entries = structured
+                return
+            }
         }
-        if let rawLines = try? container.decodeIfPresent([String].self, forKey: .lines) {
-            self.entries = rawLines.enumerated().map { LogEntry.parse(line: $0.element, index: $0.offset) }
-            return
+        if container.contains(.lines) {
+            if (try? container.decodeNil(forKey: .lines)) == true {
+                self.entries = []
+                return
+            }
+            if let rawLines = try? container.decode([String].self, forKey: .lines) {
+                self.entries = rawLines.enumerated().map { LogEntry.parse(line: $0.element, index: $0.offset) }
+                return
+            }
         }
-        if let structuredLogs = try? container.decodeIfPresent([LogEntry].self, forKey: .logs) {
-            self.entries = structuredLogs
-            return
-        }
-        if let rawLogs = try? container.decodeIfPresent([String].self, forKey: .logs) {
-            self.entries = rawLogs.enumerated().map { LogEntry.parse(line: $0.element, index: $0.offset) }
-            return
+        if container.contains(.logs) {
+            if (try? container.decodeNil(forKey: .logs)) == true {
+                self.entries = []
+                return
+            }
+            if let structuredLogs = try? container.decode([LogEntry].self, forKey: .logs) {
+                self.entries = structuredLogs
+                return
+            }
+            if let rawLogs = try? container.decode([String].self, forKey: .logs) {
+                self.entries = rawLogs.enumerated().map { LogEntry.parse(line: $0.element, index: $0.offset) }
+                return
+            }
         }
 
         throw DecodingError.keyNotFound(
